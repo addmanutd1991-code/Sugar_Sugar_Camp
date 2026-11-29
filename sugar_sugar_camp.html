@@ -925,7 +925,10 @@ input[type=date]{-webkit-appearance:none;appearance:none;min-width:0;max-width:1
 // T CODE (for copy)
 // ============================
 const AS_CODE = `/**
- * Sugar Sugar Camp - Google t (v19-memos)
+ * Sugar Sugar Camp - Google t (v20-plus)
+ *
+ * ★ v20: กรง Standard Plus
+ *   - กรง 4-9, 14, 15, 21-23 ใช้ป้าย PLUS-xx ในชื่อ event Calendar / ข้อความ LINE
  *
  * ★ v19: โน้ตเตือนความจำของทางร้าน
  *   - Sheet "Memos" (สร้างอัตโนมัติ) — ทางร้านตั้งโน้ตเองจาก Dashboard (วันที่ + ข้อความ)
@@ -1078,7 +1081,7 @@ function doGet(e) {
     } else if (act === 'spa_schedule_set' && p.data) {
       result = { ok:true, schedule: setSpaSchedule(JSON.parse(decodeURIComponent(p.data))) };
     } else {
-      result = { ok:true, msg:'Sugar Sugar Camp API ready', version:'v19-memos', schema:13 };
+      result = { ok:true, msg:'Sugar Sugar Camp API ready', version:'v20-plus', schema:13 };
     }
   } catch(err) {
     result = { ok:false, error:String(err) };
