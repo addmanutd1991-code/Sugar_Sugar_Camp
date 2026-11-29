@@ -1,0 +1,1138 @@
+/**
+ * Sugar Sugar Camp - Google t (v20-plus)
+ *
+ * ★ v20: กรง Standard Plus
+ *   - กรง 4-9, 14, 15, 21-23 ใช้ป้าย PLUS-xx ในชื่อ event Calendar / ข้อความ LINE
+ *
+ * ★ v19: โน้ตเตือนความจำของทางร้าน
+ *   - Sheet "Memos" (สร้างอัตโนมัติ) — ทางร้านตั้งโน้ตเองจาก Dashboard (วันที่ + ข้อความ)
+ *   - action: memos_get / memo_add / memo_del
+ *   - สรุป LINE เช้า 06:00 แนบโน้ตของวันนี้ · เย็น 18:00 แนบโน้ตของพรุ่งนี้
+ *
+ * ★ v18: ทางร้านจองคิวสปาให้ลูกค้าโดยตรง (direct)
+ *   - action request_spa รองรับ flag "direct" — ปุ่ม "จองให้ลูกค้า" บน Dashboard
+ *   - บันทึกเป็นสถานะ "approved" ทันที ไม่ต้องรออนุมัติ
+ *   - ไม่ส่งข้อความแจ้งเข้า LINE (ทางร้านเป็นคนกดจองเอง ไม่ต้องแจ้งซ้ำ)
+ *   - เบอร์โทรไม่บังคับสำหรับการจองแบบ direct
+ *
+ * ★ v17: สรุปเตรียมอาหารในไลน์รอบเย็น 18:00
+ *   - ข้อความเย็นเพิ่ม "🍽 เตรียมอาหารคืนนี้" — นับจำนวนกรงตามจำนวนตัวต่อกรง
+ *     (กรง 1 ตัวมีกี่กรง / กรง 2 ตัวมีกี่กรง ...) ไม่ลงรายละเอียดรายกรง
+ *   - นับรวมกรงชูการ์ของเจ้าของ (OWNER_CAGES) ที่อยู่ประจำทุกวัน
+ *
+ * ★ v16: ปิดคิวสปาเมื่อทำเสร็จได้ (สถานะ "done")
+ *   - กดปุ่ม ✅ ในรายการ "คิวสปาที่อนุมัติแล้ว" เมื่อให้บริการเสร็จ
+ *   - คิวหายจากรายการบน Dashboard แต่แถวยังอยู่ในชีตเป็นประวัติ
+ *
+ * ★ v15: ยกเลิกคิวสปาที่อนุมัติแล้วได้ (สถานะ "cancelled")
+ *   - กดปุ่ม ✕ ในรายการ "คิวสปาที่อนุมัติแล้ว" บน Dashboard
+ *   - สลอตของคิวที่ยกเลิกกลับมาว่างให้ลูกค้าจองใหม่อัตโนมัติ
+ *
+ * ★ v14: ตารางเปิดรับสปาเป็น "วันจริงในปฏิทิน" ตั้งทีละสัปดาห์
+ *   - Sheet "SpaSchedule" เก็บ key "dates" = { "yyyy-MM-dd": ["18:00",...] }
+ *   - วันไหนทางร้านไม่ได้ตั้ง = ปิดรับ ไม่เปิดคิว (ไม่มีตารางวนซ้ำอัตโนมัติ)
+ *   - เลิกใช้ weekly / closed_dates / open_overrides จาก v13
+ *
+ * ★ v13: ระบบจองคิวสปา (spa.html)
+ *   - Sheet "SpaSchedule" เก็บตารางเปิดรับ (วัน/ช่วงเวลา) — ตั้งค่าจาก Dashboard
+ *   - Sheet "SpaRequests" เก็บคำขอจองคิว สลอตละ 1 ชม. (1 คิว/สลอต)
+ *     สถานะ pending/approved/rejected + แจ้ง LINE เมื่อมีคำขอใหม่
+ *   - action: spa_availability / request_spa / pending_spa / update_spa /
+ *     spa_schedule_get / spa_schedule_set
+ *
+ * ★ v12: Sync เร็วขึ้นมาก
+ *   - ข้าม Calendar API สำหรับรายการที่ข้อมูลไม่เปลี่ยน (เดิมอ่าน/เขียนทุกรายการทุกครั้ง)
+ *   - action ใหม่ "sync_delta" — รับเฉพาะรายการที่เพิ่ม/แก้/ลบ ไม่ต้องส่งทั้งหมด
+ *   - pull รองรับ rev — ถ้าข้อมูลบน Sheet ไม่เปลี่ยน ตอบ "unchanged" สั้นๆ ไม่ส่งข้อมูลซ้ำ
+ *   (เข้ากันได้กับหน้าเว็บเวอร์ชันเก่า — action เดิมใช้ได้ทั้งหมด)
+ *
+ * ★★★ Bot เงียบสนิท 100% — ไม่มีข้อความอัตโนมัติถึงลูกค้าทุกกรณี ★★★
+ *   - ไม่มีโค้ดตอบกลับ (reply) เหลืออยู่เลย — ใครทักมา Bot ไม่ตอบเด็ดขาด
+ *   - ไม่มีการลงทะเบียนผู้รับอัตโนมัติ — ตั้งผู้รับได้ทางเดียวคือเจ้าของร้าน
+ *     กดรันฟังก์ชันใน t เอง (ดู "วิธีตั้งผู้รับ" ด้านล่าง)
+ *   - ใช้ชื่อ property ใหม่ (SSC_SUMMARY_TARGET / SSC_BOOKING_TARGET)
+ *     ค่าเก่า LINE_TARGET_ID / LINE_GROUP_ID ที่อาจถูกลูกค้าทับไว้ = ถูกเลิกใช้ทันที
+ *   - ไม่มี broadcast — ส่งแบบเจาะจงผู้รับ (push) เท่านั้น
+ *
+ * ★ v11: สรุปเช้า-เย็นเข้ากลุ่มร้านเหมือนเดิม
+ *   - ตั้งกลุ่มร้านอย่างเดียว → ทั้ง "สรุปเช้า 06:00 / เย็น 18:00" และ
+ *     "แจ้งคำขอจองใหม่" ส่งเข้ากลุ่มเดียวกันทั้งหมด
+ *
+ * ── วิธีตั้งผู้รับ (ทำใน t Editor เท่านั้น) ──
+ *  ✔ แนะนำ: เชิญ Bot เข้ากลุ่มร้าน → ส่งข้อความในกลุ่ม 1 ข้อความ
+ *    → รัน setBookingTargetFromLastSeenGroup ทันที = จบ ทุกอย่างเข้ากลุ่ม
+ *  (ทางเลือก) อยากให้สรุปประจำวันเข้าแชทส่วนตัวแทน:
+ *    ทักหา Bot 1 ข้อความ → รัน setSummaryTargetFromLastSeen
+ *    ย้ายสรุปกลับเข้ากลุ่ม: รัน setSummaryTargetToGroup
+ *  ตรวจสอบ: รัน showLineTargets · ปิดการส่งทั้งหมด: รัน clearAllLineTargets
+ * Deploy -> New deployment -> Web app
+ * Execute as: Me | Who has access: Anyone
+ *
+ * Schema: 12 columns (เพิ่ม "จำนวนน้อง" col 10)
+ * sync ใช้ POST (ไม่มี URL limit) — รองรับข้อมูลจำนวนมาก
+ * pull/ping ใช้ GET + JSONP — รองรับ file:// ด้วย
+ *
+ * ★ v8: ระบบคำขอจองจากลูกค้า (booking.html)
+ *   - Sheet "BookingRequests" เก็บคำขอ + สถานะ pending/approved/rejected
+ *   - แจ้งเตือนคำขอใหม่เข้า LINE กลุ่มร้าน (ตั้งกลุ่มด้วยการรันฟังก์ชันใน Editor)
+ *   - action: request_booking / pending_requests / update_request / availability
+ */
+const CALENDAR_NAME = 'Sugar Sugar Camp';
+const SHEET_NAME    = 'Bookings';
+const TZ            = 'Asia/Bangkok';
+const N_COLS        = 12;
+
+// ป้ายชื่อกรง Standard — เลข roomNumber: 1..25 = STD-01..25 · 26..60 = สำรอง-01..35 · 61, 62 = STD-26, STD-27
+// กรง Standard Plus = เลข 4-9, 14, 15, 21-23 (ป้าย PLUS-xx)
+const PLUS_RNS_ = [4,5,6,7,8,9,14,15,21,22,23];
+function stdLabel_(rn) {
+  rn = Number(rn)||1;
+  if (rn >= 26 && rn <= 60) return 'สำรอง-' + String(rn-25).padStart(2,'0');
+  return (PLUS_RNS_.indexOf(rn) >= 0 ? 'PLUS-' : 'STD-') + String(rn > 60 ? rn-35 : rn).padStart(2,'0');
+}
+
+// ─── CORS helper ───────────────────────────────────────
+function corsOut(o) {
+  return ContentService
+    .createTextOutput(JSON.stringify(o))
+    .setMimeType(ContentService.MimeType.JSON);
+}
+
+// ─── doGet : pull + ping + JSONP (รองรับ file://) ──────
+function doGet(e) {
+  const p   = e && e.parameter ? e.parameter : {};
+  const act = p.action || 'ping';
+  const cb  = p.callback || '';
+  let result;
+  try {
+    if (act === 'pull') {
+      result = { ok:true, ...pullResult_(p.rev || '') };
+    } else if (act === 'sync' && p.data) {
+      // fallback สำหรับ GET sync (data สั้น / file://)
+      const bookings = JSON.parse(decodeURIComponent(p.data));
+      result = { ok:true, ...syncAll(bookings) };
+    } else if (act === 'send_line') {
+      result = { ok:true, ...sendMorningLineSummary() };
+    } else if (act === 'send_line_evening') {
+      result = { ok:true, ...sendEveningLineSummary() };
+    } else if (act === 'line_summary') {
+      result = { ok:true, summary: dailySummary(), message: buildMorningMessage() };
+    } else if (act === 'line_summary_evening') {
+      const tom = addDay_(dateStr_(new Date()), 1);
+      result = { ok:true, summary: summaryForDate(tom), message: buildEveningMessage() };
+    } else if (act === 'request_booking' && p.data) {
+      // fallback GET+JSONP สำหรับหน้า booking ที่เปิดจาก file://
+      const q = JSON.parse(decodeURIComponent(p.data));
+      result = { ok:true, ...addBookingRequest(q) };
+    } else if (act === 'pending_requests') {
+      result = { ok:true, requests: readRequests('pending') };
+    } else if (act === 'update_request' && p.id && p.status) {
+      result = { ok:true, ...updateRequestStatus(p.id, p.status) };
+    } else if (act === 'availability') {
+      // ส่งเฉพาะช่วงวันที่ที่ถูกจอง — ไม่เปิดเผยข้อมูลส่วนตัวของลูกค้า
+      result = { ok:true, booked: readSheet().map(function(b){
+        return { checkIn: b.checkIn, checkOut: b.checkOut, roomType: b.roomType };
+      }) };
+    } else if (act === 'spa_availability') {
+      // วันเปิดรับ + สลอตว่างของสปา — ไม่มีข้อมูลส่วนตัว
+      result = { ok:true, ...spaAvailability() };
+    } else if (act === 'request_spa' && p.data) {
+      // fallback GET+JSONP สำหรับหน้า spa ที่เปิดจาก file://
+      const sq = JSON.parse(decodeURIComponent(p.data));
+      result = { ok:true, ...addSpaRequest(sq) };
+    } else if (act === 'pending_spa') {
+      result = { ok:true, ...spaPendingResult() };
+    } else if (act === 'update_spa' && p.id && p.status) {
+      result = { ok:true, ...updateSpaStatus(p.id, p.status) };
+    } else if (act === 'memos_get') {
+      result = { ok:true, memos: readMemos() };
+    } else if (act === 'memo_add' && p.data) {
+      result = { ok:true, ...addMemo(JSON.parse(decodeURIComponent(p.data))) };
+    } else if (act === 'memo_del' && p.id) {
+      result = { ok:true, ...deleteMemo(p.id) };
+    } else if (act === 'spa_schedule_get') {
+      result = { ok:true, schedule: getSpaSchedule() };
+    } else if (act === 'spa_schedule_set' && p.data) {
+      result = { ok:true, schedule: setSpaSchedule(JSON.parse(decodeURIComponent(p.data))) };
+    } else {
+      result = { ok:true, msg:'Sugar Sugar Camp API ready', version:'v20-plus', schema:13 };
+    }
+  } catch(err) {
+    result = { ok:false, error:String(err) };
+  }
+  const body   = JSON.stringify(result);
+  const output = cb ? cb + '(' + body + ');' : body;
+  const mime   = cb ? ContentService.MimeType.JAVASCRIPT : ContentService.MimeType.JSON;
+  return ContentService.createTextOutput(output).setMimeType(mime);
+}
+
+// ─── doPost : sync หลัก + LINE Webhook (จับ User ID อัตโนมัติ) ─────────
+function doPost(e) {
+  try {
+    const d = JSON.parse(e.postData.contents);
+
+    // ★ LINE Webhook — มี events[] (ไม่มี action) → จับ userId อัตโนมัติ
+    if (d.events && Array.isArray(d.events) && !d.action) {
+      return handleLineWebhook(d);
+    }
+
+    if (d.action === 'sync') return corsOut({ ok:true, ...syncAll(d.bookings||[]) });
+    if (d.action === 'sync_delta') return corsOut({ ok:true, ...syncDelta(d.changed||[], d.deleted||[]) });
+    if (d.action === 'pull') return corsOut({ ok:true, ...pullResult_(d.rev||'') });
+    if (d.action === 'request_booking') return corsOut({ ok:true, ...addBookingRequest(d.request||{}) });
+    if (d.action === 'pending_requests') return corsOut({ ok:true, requests: readRequests('pending') });
+    if (d.action === 'update_request') return corsOut({ ok:true, ...updateRequestStatus(d.id, d.status) });
+    if (d.action === 'spa_availability') return corsOut({ ok:true, ...spaAvailability() });
+    if (d.action === 'request_spa') return corsOut({ ok:true, ...addSpaRequest(d.request||{}) });
+    if (d.action === 'pending_spa') return corsOut({ ok:true, ...spaPendingResult() });
+    if (d.action === 'update_spa') return corsOut({ ok:true, ...updateSpaStatus(d.id, d.status) });
+    if (d.action === 'spa_schedule_get') return corsOut({ ok:true, schedule: getSpaSchedule() });
+    if (d.action === 'spa_schedule_set') return corsOut({ ok:true, schedule: setSpaSchedule(d.schedule||{}) });
+    if (d.action === 'memos_get') return corsOut({ ok:true, memos: readMemos() });
+    if (d.action === 'memo_add') return corsOut({ ok:true, ...addMemo(d.memo||{}) });
+    if (d.action === 'memo_del') return corsOut({ ok:true, ...deleteMemo(d.id) });
+    if (d.action === 'send_line') return corsOut({ ok:true, ...sendMorningLineSummary() });
+    if (d.action === 'send_line_evening') return corsOut({ ok:true, ...sendEveningLineSummary() });
+    if (d.action === 'line_summary') return corsOut({ ok:true, summary: dailySummary(), message: buildMorningMessage() });
+    if (d.action === 'line_summary_evening') { const tom=addDay_(dateStr_(new Date()),1); return corsOut({ ok:true, summary: summaryForDate(tom), message: buildEveningMessage() }); }
+    return corsOut({ ok:false, error:'Unknown action' });
+  } catch(err) {
+    return corsOut({ ok:false, error:String(err) });
+  }
+}
+
+// ─── LINE Webhook handler ───────────────────────────────────
+// ★★★ Bot เงียบสนิท: ไม่ตอบกลับใครทั้งสิ้น ไม่มีข้อความอัตโนมัติทุกกรณี ★★★
+// หน้าที่เดียวคือ "จด ID ล่าสุดที่เห็น" ไว้เงียบๆ เพื่อให้เจ้าของร้าน
+// กดรันฟังก์ชันตั้งผู้รับใน t เอง (ไม่มีการตั้งผู้รับอัตโนมัติ)
+function handleLineWebhook(body) {
+  const props = PropertiesService.getScriptProperties();
+  (body.events || []).forEach(function(ev) {
+    const src = ev.source || {};
+    if (src.type === 'group' || src.type === 'room') {
+      const gid = src.groupId || src.roomId || '';
+      if (gid) props.setProperty('LAST_SEEN_GROUP_ID', gid);
+    } else if (src.type === 'user' && src.userId) {
+      props.setProperty('LAST_SEEN_USER_ID', src.userId);
+    }
+  });
+  // LINE ต้องการ HTTP 200 เสมอ — ตอบ ok เฉยๆ ไม่ส่งข้อความใดๆ กลับหาผู้ใช้
+  return ContentService.createTextOutput(JSON.stringify({ ok:true }))
+    .setMimeType(ContentService.MimeType.JSON);
+}
+
+// ══ วิธีตั้งผู้รับ — เจ้าของร้านรันเองใน t Editor เท่านั้น ══
+//
+//  💡 ง่ายสุด (ทุกอย่างเข้ากลุ่มเดียว): ตั้งแค่กลุ่ม (ข้อ B) พอ
+//     → ทั้ง "สรุปเช้า-เย็น" และ "แจ้งคำขอจองใหม่" จะเข้ากลุ่มร้านทั้งหมด
+
+// A) (ทางเลือก) ให้สรุปประจำวันส่งเข้าแชทส่วนตัวแทนกลุ่ม:
+//    ทักหา Bot 1 ข้อความ แล้วรันฟังก์ชันนี้ทันที
+function setSummaryTargetFromLastSeen() {
+  const props = PropertiesService.getScriptProperties();
+  const id = (props.getProperty('LAST_SEEN_USER_ID') || '').trim();
+  if (!id) throw new Error('ยังไม่เห็น User ID — ทักหา Bot ในแชทส่วนตัว 1 ข้อความก่อน แล้วรันใหม่');
+  props.setProperty('SSC_SUMMARY_TARGET', id);
+  return '✅ ตั้งผู้รับสรุปประจำวันแล้ว (แชทส่วนตัว): ' + id;
+}
+
+// B) ตั้งกลุ่มร้าน: ส่งข้อความในกลุ่ม (ที่มี Bot) 1 ข้อความ แล้วรันฟังก์ชันนี้ทันที
+//    → กลุ่มนี้จะรับ "แจ้งคำขอจองใหม่" และ "สรุปเช้า-เย็น" (ถ้าไม่ได้ตั้งข้อ A แยก)
+function setBookingTargetFromLastSeenGroup() {
+  const props = PropertiesService.getScriptProperties();
+  const id = (props.getProperty('LAST_SEEN_GROUP_ID') || '').trim();
+  if (!id) throw new Error('ยังไม่เห็น Group ID — ส่งข้อความในกลุ่มที่เชิญ Bot ไว้ 1 ข้อความก่อน แล้วรันใหม่');
+  props.setProperty('SSC_BOOKING_TARGET', id);
+  return '✅ ตั้งกลุ่มร้านแล้ว: ' + id + ' — คำขอจองใหม่ + สรุปเช้า-เย็น จะเข้ากลุ่มนี้';
+}
+
+// C) เคยตั้งสรุปเข้าแชทส่วนตัวไว้ แต่อยากย้ายสรุปกลับเข้ากลุ่ม: รันฟังก์ชันนี้
+function setSummaryTargetToGroup() {
+  const props = PropertiesService.getScriptProperties();
+  const gid = (props.getProperty('SSC_BOOKING_TARGET') || '').trim();
+  if (!gid) throw new Error('ยังไม่ได้ตั้งกลุ่มร้าน — รัน setBookingTargetFromLastSeenGroup ก่อน');
+  props.deleteProperty('SSC_SUMMARY_TARGET'); // ปล่อยให้ fallback ไปที่กลุ่มอัตโนมัติ
+  return '✅ สรุปเช้า-เย็นจะส่งเข้ากลุ่มร้านแล้ว: ' + gid;
+}
+
+// ตรวจสอบว่าตั้งผู้รับไว้เป็นใครบ้าง
+function showLineTargets() {
+  const p = PropertiesService.getScriptProperties();
+  const st = p.getProperty('SSC_SUMMARY_TARGET') || '';
+  const bt = p.getProperty('SSC_BOOKING_TARGET') || '';
+  return {
+    summaryGoesTo: st ? ('แชทส่วนตัว: ' + st) : (bt ? ('กลุ่มร้าน: ' + bt) : '(ยังไม่ตั้ง — จะไม่ส่งสรุปประจำวัน)'),
+    bookingAlertGoesTo: bt || '(ยังไม่ตั้ง — จะไม่แจ้งคำขอจอง)',
+    lastSeenUser:  p.getProperty('LAST_SEEN_USER_ID')  || '-',
+    lastSeenGroup: p.getProperty('LAST_SEEN_GROUP_ID') || '-'
+  };
+}
+
+// ปุ่มฉุกเฉิน: ล้างผู้รับทั้งหมด = ระบบหยุดส่ง LINE ทุกข้อความทันที
+function clearAllLineTargets() {
+  const p = PropertiesService.getScriptProperties();
+  p.deleteProperty('SSC_SUMMARY_TARGET');
+  p.deleteProperty('SSC_BOOKING_TARGET');
+  // เผื่อค่าเก่าจากเวอร์ชันก่อนยังค้าง — ลบทิ้งให้หมด
+  p.deleteProperty('LINE_TARGET_ID');
+  p.deleteProperty('LINE_GROUP_ID');
+  return '✅ ล้างผู้รับทั้งหมดแล้ว — ระบบจะไม่ส่งข้อความ LINE ใดๆ จนกว่าจะตั้งใหม่';
+}
+
+function getSheet() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  let sh = ss.getSheetByName(SHEET_NAME);
+  if (!sh) {
+    sh = ss.insertSheet(SHEET_NAME);
+    const h = [['ID','ชื่อเจ้าของ','ชื่อน้อง','เบอร์',
+      'ประเภท','หมายเลขห้อง','เช็คอิน','เช็คเอาท์',
+      'บันทึก','จำนวนน้อง','Calendar Event ID','Updated At']];
+    sh.getRange(1,1,1,N_COLS).setValues(h)
+      .setFontWeight('bold').setBackground('#2A1810').setFontColor('#FAF3E9');
+    sh.setFrozenRows(1);
+  } else {
+    // อัพเกรด schema ถ้า sheet เก่ามี 11 cols
+    const lastCol = sh.getLastColumn();
+    if (lastCol === 11) {
+      // แทรก col "จำนวนน้อง" ก่อน Calendar Event ID (col 10)
+      sh.insertColumnBefore(10);
+      sh.getRange(1,10).setValue('จำนวนน้อง')
+        .setFontWeight('bold').setBackground('#2A1810').setFontColor('#FAF3E9');
+      // ตั้งค่าเริ่มต้นเป็น 1 สำหรับ row ที่มีข้อมูล
+      const lastRow = sh.getLastRow();
+      if (lastRow > 1) {
+        const range = sh.getRange(2,10,lastRow-1,1);
+        const cur = range.getValues();
+        const filled = cur.map(r => [r[0] || 1]);
+        range.setValues(filled);
+      }
+    }
+  }
+  return sh;
+}
+
+function getCal() {
+  const list = CalendarApp.getCalendarsByName(CALENDAR_NAME);
+  if (list.length) return list[0];
+  return CalendarApp.createCalendar(CALENDAR_NAME,{color:CalendarApp.Color.PALE_RED});
+}
+
+function fmtD(v) {
+  if (!v) return '';
+  if (v instanceof Date) return Utilities.formatDate(v,TZ,'yyyy-MM-dd');
+  return String(v);
+}
+
+function readRaw_() {
+  const sh = getSheet();
+  if (sh.getLastRow() < 2) return [];
+  return sh.getRange(2,1,sh.getLastRow()-1,N_COLS).getValues();
+}
+
+function mapRows_(vals) {
+  return vals.filter(r=>r[0]).map(r=>({
+      id: String(r[0]),
+      guestName: String(r[1]||''),
+      gliderName: String(r[2]||''),
+      phone: String(r[3]||''),
+      roomType: r[4]==='Grand Suite'?'grand_suite':'standard',
+      roomNumber: Number(r[5])||1,
+      checkIn: fmtD(r[6]),
+      checkOut: fmtD(r[7]),
+      notes: String(r[8]||''),
+      gliderCount: Number(r[9])||1
+    }));
+}
+
+function readSheet() { return mapRows_(readRaw_()); }
+
+// normalize Updated At — Sheet อาจ parse string เป็น Date ตอนอ่านกลับ
+function normTs_(v) {
+  if (v instanceof Date) return Utilities.formatDate(v, TZ, 'yyyy-MM-dd HH:mm:ss');
+  return String(v || '');
+}
+
+// rev = ลายนิ้วมือของทั้ง Sheet (ข้อมูลจริงทุกแถว — ไม่ใช้ timestamp
+// เพราะละเอียดแค่วินาที แก้ 2 ครั้งในวินาทีเดียวกันจะจับไม่ได้)
+// ใช้ให้ pull ตอบ "unchanged" ได้โดยไม่ต้องส่งข้อมูลทั้งก้อนกลับไป
+function revOf_(vals) {
+  const sig = vals.filter(function(r){ return r[0]; })
+    .map(function(r){ return rowKey_(r); }).join('|');
+  return Utilities.base64EncodeWebSafe(
+    Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, sig, Utilities.Charset.UTF_8));
+}
+
+// pull: ถ้า rev ของ client ตรงกับบน Sheet → ตอบสั้นๆ ว่าไม่เปลี่ยน
+function pullResult_(clientRev) {
+  const vals = readRaw_();
+  const rev  = revOf_(vals);
+  if (clientRev && clientRev === rev) return { unchanged:true, rev:rev };
+  return { bookings: mapRows_(vals), rev: rev };
+}
+
+// ลายนิ้วมือข้อมูล 10 คอลัมน์แรก (ไม่รวม Event ID / Updated At)
+// ใช้เทียบว่าแถวเปลี่ยนจริงไหม — ถ้าไม่เปลี่ยนจะไม่แตะ Calendar เลย
+function rowKey_(r) {
+  return [String(r[0]), String(r[1]||''), String(r[2]||''), String(r[3]||''),
+    String(r[4]||''), String(Number(r[5])||1), fmtD(r[6]), fmtD(r[7]),
+    String(r[8]||''), String(Number(r[9])||1)].join('\u0001');
+}
+
+function bookingRow_(b, eid, ts) {
+  return [b.id, b.guestName||'', b.gliderName||'', b.phone||'',
+    b.roomType==='grand_suite'?'Grand Suite':'Standard',
+    Number(b.roomNumber)||1, b.checkIn, b.checkOut, b.notes||'',
+    Number(b.gliderCount)||1, eid, ts];
+}
+
+// สร้าง/อัปเดต Calendar event 1 รายการ — เรียกเฉพาะรายการที่ข้อมูลเปลี่ยนจริง
+function upsertEvent_(cal, b, eid) {
+  const gc = Number(b.gliderCount)||1;
+  const title = (b.gliderName?'🐿 '+b.gliderName:'🐿 '+b.guestName)+' ('+gc+' ตัว) · '+
+    (b.roomType==='grand_suite'?'Grand Suite #'+(Number(b.roomNumber)||1):stdLabel_(b.roomNumber));
+  const desc = ['เจ้าของ: '+b.guestName,
+    b.gliderName?'น้อง: '+b.gliderName:'',
+    'จำนวน: '+gc+' ตัว',
+    b.phone?'เบอร์: '+b.phone:'',
+    b.notes?'บันทึก: '+b.notes:''].filter(Boolean).join('\n');
+  const s = new Date(b.checkIn+'T00:00:00+07:00');
+  const e = new Date(b.checkOut+'T00:00:00+07:00');
+  let ev = null;
+  if (eid) try { ev = cal.getEventById(eid); } catch(_) { ev = null; }
+  if (ev) { ev.setTitle(title); ev.setDescription(desc); ev.setAllDayDates(s,e); return { eid:eid, created:false }; }
+  ev = cal.createAllDayEvent(title, s, e, {description:desc});
+  return { eid: ev.getId(), created:true };
+}
+
+function syncAll(bookings) {
+  // กันหลายเครื่อง/หลายคนเขียนชนกัน — ทำให้ข้อมูลทับกันหาย
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+  const sh = getSheet();
+  const old = {};   // id → { eid, key, ts } ของข้อมูลเดิมบน Sheet
+  readRaw_().forEach(function(r){
+    if (r[0]) old[String(r[0])] = { eid:String(r[10]||''), key:rowKey_(r), ts:normTs_(r[11]) };
+  });
+
+  // เปิด Calendar แบบ lazy — ถ้าไม่มีรายการไหนเปลี่ยนเลย ไม่ต้องแตะ Calendar
+  let cal = null;
+  const calOf = function(){ return cal || (cal = getCal()); };
+
+  const ids = new Set(bookings.map(b=>b.id));
+  let del=0,cre=0,upd=0,skip=0;
+  Object.keys(old).forEach(id=>{
+    if(!ids.has(id)&&old[id].eid){
+      try{const e=calOf().getEventById(old[id].eid);if(e){e.deleteEvent();del++;}}catch(_){}
+    }
+  });
+  const now = Utilities.formatDate(new Date(),TZ,'yyyy-MM-dd HH:mm:ss');
+  const rows = bookings.map(b=>{
+    const prev = old[String(b.id)];
+    const row  = bookingRow_(b, prev?prev.eid:'', now);
+    // ★ ข้อมูลไม่เปลี่ยน + มี event แล้ว → ข้าม Calendar ทั้งหมด และคง Updated At เดิม
+    if (prev && prev.eid && prev.key === rowKey_(row)) {
+      row[11] = prev.ts; skip++; return row;
+    }
+    const r = upsertEvent_(calOf(), b, prev?prev.eid:'');
+    if (r.created) cre++; else upd++;
+    row[10] = r.eid;
+    return row;
+  });
+  if(sh.getLastRow()>1) sh.getRange(2,1,sh.getLastRow()-1,N_COLS).clearContent();
+  if(rows.length) sh.getRange(2,1,rows.length,N_COLS).setValues(rows);
+  SpreadsheetApp.flush();
+  return {created:cre,updated:upd,deleted:del,skipped:skip,total:rows.length,rev:revOf_(rows)};
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+// ★ v12: delta sync — รับเฉพาะรายการที่เพิ่ม/แก้ (changed) และ id ที่ลบ (deleted)
+//   แตะเฉพาะแถว/event ที่เกี่ยวข้อง — รายการเก่าที่ผ่านไปแล้วไม่ถูกอ่านซ้ำ
+function syncDelta(changed, deletedIds) {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    const sh   = getSheet();
+    const vals = readRaw_();
+    const idx  = {};   // id → ตำแหน่งแถว (0-based ใน vals)
+    vals.forEach(function(r,i){ if(r[0]) idx[String(r[0])] = i; });
+
+    let cal = null;
+    const calOf = function(){ return cal || (cal = getCal()); };
+    let cre=0,upd=0,del=0,skip=0;
+    const now = Utilities.formatDate(new Date(),TZ,'yyyy-MM-dd HH:mm:ss');
+
+    // 1) อัปเดตรายการที่มีอยู่ / เก็บรายการใหม่ไว้ต่อท้าย (ทำก่อนลบ — เลขแถวยังไม่เลื่อน)
+    const appends = [];
+    (changed||[]).forEach(function(b){
+      if (!b || !b.id) return;
+      const i = idx[String(b.id)];
+      if (i === undefined) {
+        const r = upsertEvent_(calOf(), b, '');
+        appends.push(bookingRow_(b, r.eid, now)); cre++;
+        return;
+      }
+      const prev = vals[i];
+      const row  = bookingRow_(b, String(prev[10]||''), now);
+      if (rowKey_(prev) === rowKey_(row) && prev[10]) { skip++; return; }
+      const r = upsertEvent_(calOf(), b, String(prev[10]||''));
+      if (r.created) cre++; else upd++;
+      row[10] = r.eid;
+      sh.getRange(i+2,1,1,N_COLS).setValues([row]);
+      vals[i] = row;
+    });
+
+    // 2) ลบ — ไล่จากล่างขึ้นบน กันเลขแถวเลื่อน
+    (deletedIds||[])
+      .map(function(id){ return idx[String(id)]; })
+      .filter(function(i){ return i !== undefined; })
+      .sort(function(a,b){ return b-a; })
+      .forEach(function(i){
+        const eid = String(vals[i][10]||'');
+        if (eid) try{ const e=calOf().getEventById(eid); if(e) e.deleteEvent(); }catch(_){}
+        sh.deleteRow(i+2);
+        vals.splice(i,1);
+        del++;
+      });
+
+    // 3) เพิ่มรายการใหม่ต่อท้าย (เขียนครั้งเดียว)
+    if (appends.length) {
+      sh.getRange(sh.getLastRow()+1,1,appends.length,N_COLS).setValues(appends);
+      appends.forEach(function(r){ vals.push(r); });
+    }
+    SpreadsheetApp.flush();
+    const total = vals.filter(function(r){ return r[0]; }).length;
+    return {created:cre,updated:upd,deleted:del,skipped:skip,total:total,rev:revOf_(vals)};
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+// ════════════════════════════════════════════════════════════
+// LINE — แจ้งเตือน 2 รอบต่อวัน
+// ────────────────────────────────────────────────────────────
+//  🌅 06:00 — สรุปวันนี้ : เช็คอิน/เช็คเอาท์วันนี้
+//  🌆 18:00 — แจ้งล่วงหน้า : พรุ่งนี้มีเข้า/ออกกี่บ้าน
+//  (ทำงานบน Google Server — ไม่ต้องเปิดหน้า Dashboard ค้างไว้)
+//
+// ตั้งค่าครั้งเดียว:
+//  1) สร้าง Messaging API channel ที่ https://developers.line.biz
+//     แล้วคัดลอก "Channel access token (long-lived)"
+//  2) ⚙ Project Settings > Script Properties เพิ่ม:
+//        LINE_CHANNEL_ACCESS_TOKEN = <channel access token>
+//  3) ตั้งกลุ่มร้าน: ส่งข้อความในกลุ่ม (ที่มี Bot) 1 ข้อความ
+//     → รัน setBookingTargetFromLastSeenGroup ใน Editor ทันที
+//     → สรุปเช้า-เย็น + แจ้งคำขอจอง เข้ากลุ่มนี้ทั้งหมด
+//     (★ ถ้าไม่ตั้งผู้รับ ระบบจะ "ไม่ส่ง" — ไม่มีการส่งหาใครเองทุกกรณี)
+//  4) ตั้ง Time zone เป็น (GMT+07:00) Bangkok
+//  5) รัน setupDailyLineTrigger() 1 ครั้ง → สร้าง 2 trigger อัตโนมัติ
+//
+//  ทดสอบ: รัน sendMorningLineSummary() หรือ sendEveningLineSummary()
+//  ตรวจผู้รับ: รัน showLineTargets · หยุดส่งทั้งหมด: รัน clearAllLineTargets
+// ════════════════════════════════════════════════════════════
+
+// ── ยูทิลิตี้วันที่ ─────────────────────────────────────────
+function dateStr_(d) {
+  return Utilities.formatDate(d, TZ, 'yyyy-MM-dd');
+}
+function addDay_(dateStr, n) {
+  const d = new Date(dateStr + 'T00:00:00+07:00');
+  d.setDate(d.getDate() + n);
+  return dateStr_(d);
+}
+function thDateShort_(dateStr) {
+  const MS = ['ม.ค.','ก.พ.','มี.ค.','เม.ย.','พ.ค.','มิ.ย.','ก.ค.','ส.ค.','ก.ย.','ต.ค.','พ.ย.','ธ.ค.'];
+  const d = new Date(dateStr + 'T00:00:00+07:00');
+  return d.getDate() + ' ' + MS[d.getMonth()] + ' ' + String(d.getFullYear()+543).slice(2);
+}
+function nameOf_(b) {
+  return (b.gliderName || b.guestName || 'ไม่ระบุ') +
+    ' (' + (Number(b.gliderCount)||1) + ' ตัว · ' +
+    (b.roomType==='grand_suite' ? 'Grand Suite #' + (Number(b.roomNumber)||1) : stdLabel_(b.roomNumber)) + ')';
+}
+
+// ── สรุปข้อมูลตามวันที่ ─────────────────────────────────────
+function summaryForDate(targetDate) {
+  const bs = readSheet();
+  const isIn = b => targetDate >= b.checkIn && targetDate < b.checkOut;
+  return {
+    date:    targetDate,
+    ci:      bs.filter(b => b.checkIn  === targetDate),
+    co:      bs.filter(b => b.checkOut === targetDate),
+    occ:     bs.filter(isIn),
+    gliders: bs.filter(isIn).reduce((s,b) => s + (Number(b.gliderCount)||1), 0)
+  };
+}
+
+// ── 🍽 สรุปเตรียมอาหาร — นับจำนวนกรงตามจำนวนตัวต่อกรง ──────
+// กรงชูการ์ของเจ้าของ — อยู่ประจำที่ร้าน นับรวมตอนเตรียมอาหารทุกวัน
+// (แก้รายการที่นี่ให้ตรงกับ OWNER_CAGES ในหน้า Dashboard)
+const OWNER_CAGES = [
+  { name:'มิว มี่ มู่', count:3 },
+  { name:'จูเนียร์ จิ๋ว เดมี', count:3 },
+  { name:'สมาร์ท', count:1 },
+];
+
+// สรุปแค่จำนวน: กรง 1 ตัวมีกี่กรง / กรง 2 ตัวมีกี่กรง ... ไม่ลงรายกรง
+function foodPrepLines_(targetDate) {
+  const counts = {};
+  summaryForDate(targetDate).occ.forEach(b => {
+    const n = Number(b.gliderCount) || 1;
+    counts[n] = (counts[n] || 0) + 1;
+  });
+  OWNER_CAGES.forEach(c => { counts[c.count] = (counts[c.count] || 0) + 1; });
+  const keys = Object.keys(counts).map(Number).sort((a,b) => a - b);
+  const totalCages   = keys.reduce((s,n) => s + counts[n], 0);
+  const totalGliders = keys.reduce((s,n) => s + n * counts[n], 0);
+  let m = '🍽 เตรียมอาหารคืนนี้:';
+  keys.forEach(n => { m += '\n• กรง ' + n + ' ตัว — ' + counts[n] + ' กรง'; });
+  m += '\nรวม ' + totalCages + ' กรง · ชูการ์ ' + totalGliders + ' ตัว (รวมกรงเจ้าของ ' + OWNER_CAGES.length + ' กรง)';
+  return m;
+}
+
+// เข้ากังเดิม — คืน summary ของวันนี้
+function dailySummary() {
+  const today = dateStr_(new Date());
+  const d = summaryForDate(today);
+  return { today, ...d };
+}
+
+// ── 🌅 เช้า 06:00 — สรุปวันนี้ ─────────────────────────────
+function buildMorningMessage() {
+  const today = dateStr_(new Date());
+  const d = summaryForDate(today);
+  let m = '🐿 Sugar Sugar Camp\n';
+  m += '🌅 สรุปเช้า · ' + thDateShort_(today) + '\n';
+  m += '────────────────\n';
+  m += '🚪 เช็คอินวันนี้: ' + d.ci.length  + ' บ้าน\n';
+  m += '👋 เช็คเอาท์วันนี้: ' + d.co.length  + ' บ้าน\n';
+  m += '🌙 กรงที่เข้าพักอยู่: ' + d.occ.length + ' บ้าน\n';
+  m += '🐿 ชูการ์ทั้งหมด: '   + d.gliders   + ' ตัว';
+  if (d.ci.length)  m += '\n\n🚪 เข้าวันนี้:\n• ' + d.ci.map(nameOf_).join('\n• ');
+  if (d.co.length)  m += '\n\n👋 ออกวันนี้:\n• ' + d.co.map(nameOf_).join('\n• ');
+  m += memoLines_(today, 'วันนี้');
+  return m;
+}
+
+// ── 🌆 เย็น 18:00 — แจ้งล่วงหน้าพรุ่งนี้ ──────────────────
+function buildEveningMessage() {
+  const today    = dateStr_(new Date());
+  const tomorrow = addDay_(today, 1);
+  const d = summaryForDate(tomorrow);
+  // ยังพักอยู่วันนี้ (และอย่างน้อยผ่านพรุ่งนี้)
+  const staying = summaryForDate(today).occ.filter(b => b.checkOut > tomorrow);
+  let m = '🐿 Sugar Sugar Camp\n';
+  m += '🌆 แจ้งล่วงหน้า · พรุ่งนี้ ' + thDateShort_(tomorrow) + '\n';
+  m += '────────────────\n';
+  m += '🚪 เช็คอินพรุ่งนี้: '   + d.ci.length      + ' บ้าน\n';
+  m += '👋 เช็คเอาท์พรุ่งนี้: ' + d.co.length      + ' บ้าน\n';
+  m += '🌙 พักต่อเนื่อง: '       + staying.length   + ' บ้าน\n';
+  m += '🐿 ชูการ์คืนนี้: '       + summaryForDate(today).gliders + ' ตัว';
+  m += '\n\n' + foodPrepLines_(today);
+  if (d.ci.length)  m += '\n\n🚪 เข้าพรุ่งนี้:\n• ' + d.ci.map(nameOf_).join('\n• ');
+  if (d.co.length)  m += '\n\n👋 ออกพรุ่งนี้:\n• ' + d.co.map(nameOf_).join('\n• ');
+  m += memoLines_(tomorrow, 'พรุ่งนี้');
+  return m;
+}
+
+// เข้ากันเดิม — ชื่อเก่าสำหรับ action=send_line
+function buildLineMessage() { return buildMorningMessage(); }
+
+// ── ส่ง LINE (สรุปประจำวันเช้า-เย็น) ──────────────────────────
+// ★★ ส่งหาผู้รับที่เจ้าของร้านตั้งเองเท่านั้น · ไม่มี broadcast ★★
+// ลำดับผู้รับ: SSC_SUMMARY_TARGET → ถ้าไม่ตั้ง ใช้กลุ่มร้าน (SSC_BOOKING_TARGET)
+// → ตั้งกลุ่มไว้อย่างเดียว = สรุปเช้า-เย็น "เข้ากลุ่ม" อัตโนมัติเหมือนเดิม
+function sendLine_(text) {
+  const props  = PropertiesService.getScriptProperties();
+  const token  = props.getProperty('LINE_CHANNEL_ACCESS_TOKEN');
+  if (!token)  throw new Error('ยังไม่ได้ตั้งค่า LINE_CHANNEL_ACCESS_TOKEN ใน Script Properties');
+  const target = (props.getProperty('SSC_SUMMARY_TARGET') || props.getProperty('SSC_BOOKING_TARGET') || '').trim();
+  if (!target) throw new Error('ยังไม่ได้ตั้งผู้รับ — รัน setBookingTargetFromLastSeenGroup (กลุ่ม) หรือ setSummaryTargetFromLastSeen (ส่วนตัว) ใน t');
+  const res = UrlFetchApp.fetch('https://api.line.me/v2/bot/message/push', {
+    method: 'post', contentType: 'application/json',
+    headers: { Authorization: 'Bearer ' + token },
+    payload: JSON.stringify({ to: target, messages: [{ type:'text', text }] }),
+    muteHttpExceptions: true
+  });
+  const code = res.getResponseCode();
+  if (code !== 200) throw new Error('LINE API ' + code + ': ' + res.getContentText());
+  return { ok:true, sent: 'push→' + target };
+}
+
+// 🌅 เช้า 06:00
+function sendMorningLineSummary() {
+  return sendLine_(buildMorningMessage());
+}
+
+// 🌆 เย็น 18:00
+function sendEveningLineSummary() {
+  return sendLine_(buildEveningMessage());
+}
+
+// เข้ากันเดิม — ชื่อเก่า
+function sendDailyLineSummary() { return sendMorningLineSummary(); }
+
+// ── ตั้ง Trigger 2 รอบ ─────────────────────────────────────
+function setupDailyLineTrigger() {
+  // ลบ trigger เดิมของทั้งสองฟังก์ชัน
+  const targets = ['sendMorningLineSummary','sendEveningLineSummary','sendDailyLineSummary'];
+  ScriptApp.getProjectTriggers()
+    .filter(t => targets.includes(t.getHandlerFunction()))
+    .forEach(t => ScriptApp.deleteTrigger(t));
+  // สร้างใหม่ 2 trigger
+  ScriptApp.newTrigger('sendMorningLineSummary').timeBased().everyDays(1).atHour(6).create();
+  ScriptApp.newTrigger('sendEveningLineSummary').timeBased().everyDays(1).atHour(18).create();
+  return 'ตั้งทริกเกอร์แล้ว 2 รอบ: 🌅 06:00 สรุปวันนี้ · 🌆 18:00 แจ้งล่วงหน้าพรุ่งนี้';
+}
+
+// ════════════════════════════════════════════════════════════
+// MEMOS — โน้ตเตือนความจำของทางร้าน ★ v19
+// ────────────────────────────────────────────────────────────
+//  ทางร้านสร้างเองจากปุ่ม "📌 โน้ตเตือน" บน Dashboard (วันที่ + ข้อความ)
+//  เก็บใน Sheet "Memos" → แสดงบน Dashboard ทุกเครื่อง
+//  และแนบท้ายสรุป LINE: เช้า 06:00 = โน้ตของวันนี้ · เย็น 18:00 = โน้ตของพรุ่งนี้
+// ════════════════════════════════════════════════════════════
+const MEMO_SHEET = 'Memos';
+
+function getMemoSheet() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  let sh = ss.getSheetByName(MEMO_SHEET);
+  if (!sh) {
+    sh = ss.insertSheet(MEMO_SHEET);
+    sh.getRange(1,1,1,4).setValues([['ID','Date','Text','Created At']])
+      .setFontWeight('bold').setBackground('#2A1810').setFontColor('#FAF3E9');
+    sh.setFrozenRows(1);
+    sh.setColumnWidth(3, 420);
+  }
+  return sh;
+}
+
+function readMemos() {
+  const sh = getMemoSheet();
+  if (sh.getLastRow() < 2) return [];
+  return sh.getRange(2,1,sh.getLastRow()-1,3).getValues()
+    .filter(function(r){ return r[0]; })
+    .map(function(r){ return { id:String(r[0]), date:fmtD(r[1]), text:String(r[2]||'') }; })
+    .sort(function(a,b){ return a.date < b.date ? -1 : a.date > b.date ? 1 : 0; });
+}
+
+function addMemo(q) {
+  const id   = String(q.id || '').trim() || ('m' + Date.now());
+  const date = String(q.date || '').trim();
+  const text = String(q.text || '').trim().slice(0, 500);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new Error('วันที่ไม่ถูกต้อง');
+  if (!text) throw new Error('กรุณาใส่ข้อความโน้ต');
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    const sh = getMemoSheet();
+    // ล้างโน้ตที่ผ่านมาเกิน 7 วัน — กันข้อมูลสะสมบวม
+    const cutoff = addDay_(dateStr_(new Date()), -7);
+    for (let i = sh.getLastRow(); i >= 2; i--) {
+      const d = fmtD(sh.getRange(i,2).getValue());
+      if (d && d < cutoff) sh.deleteRow(i);
+    }
+    // นำหน้าด้วย ' = บังคับเป็นข้อความ (กัน Sheet แปลงเป็นวันที่/สูตร)
+    sh.appendRow([id, "'" + date, "'" + text,
+      Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd HH:mm:ss')]);
+    SpreadsheetApp.flush();
+    return { memos: readMemos() };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function deleteMemo(id) {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    const sh = getMemoSheet();
+    for (let i = sh.getLastRow(); i >= 2; i--) {
+      if (String(sh.getRange(i,1).getValue()) === String(id)) sh.deleteRow(i);
+    }
+    SpreadsheetApp.flush();
+    return { memos: readMemos() };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+// ข้อความโน้ตแนบท้ายสรุป LINE — ไม่มีโน้ต = ไม่แสดง · พังก็ไม่กระทบสรุปหลัก
+function memoLines_(dateStr, label) {
+  try {
+    const ms = readMemos().filter(function(m){ return m.date === dateStr; });
+    if (!ms.length) return '';
+    return '\n\n📌 โน้ตเตือนความจำ' + label + ':\n• ' +
+      ms.map(function(m){ return m.text.replace(/\s*\n\s*/g, ' / '); }).join('\n• ');
+  } catch (_) { return ''; }
+}
+
+// ════════════════════════════════════════════════════════════
+// BOOKING REQUESTS — คำขอจองจากลูกค้า (booking.html)
+// ────────────────────────────────────────────────────────────
+//  ลูกค้าส่งคำขอ (เลือกได้เฉพาะวันเข้า-ออก) → เก็บใน Sheet
+//  "BookingRequests" สถานะ pending → แจ้งเข้า LINE กลุ่มทันที
+//  ทางร้านอนุมัติจาก Dashboard → เลือกกรง → ลงจองจริง
+//
+//  ตั้งค่าแจ้งเตือนเข้ากลุ่ม LINE (Bot ไม่ตอบใครทั้งสิ้น):
+//   1) เชิญ Bot เข้ากลุ่มของร้าน แล้วส่งข้อความในกลุ่ม 1 ข้อความ
+//   2) รัน setBookingTargetFromLastSeenGroup ใน Editor ทันที = เสร็จ
+//   (ถ้าไม่ตั้งกลุ่ม จะส่งหาผู้รับสรุป SSC_SUMMARY_TARGET แทน
+//    ไม่มีทั้งคู่ = ไม่ส่งเลย)
+// ════════════════════════════════════════════════════════════
+const REQ_SHEET_NAME = 'BookingRequests';
+const REQ_COLS = 12;
+
+function getReqSheet() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  let sh = ss.getSheetByName(REQ_SHEET_NAME);
+  if (!sh) {
+    sh = ss.insertSheet(REQ_SHEET_NAME);
+    const h = [['ID','ชื่อเจ้าของ','เบอร์','LINE','ชื่อน้อง','จำนวนน้อง',
+      'เช็คอิน','เช็คเอาท์','บันทึก','สถานะ','Created At','Handled At']];
+    sh.getRange(1,1,1,REQ_COLS).setValues(h)
+      .setFontWeight('bold').setBackground('#2A1810').setFontColor('#FAF3E9');
+    sh.setFrozenRows(1);
+  }
+  return sh;
+}
+
+function readRequests(status) {
+  const sh = getReqSheet();
+  if (sh.getLastRow() < 2) return [];
+  return sh.getRange(2,1,sh.getLastRow()-1,REQ_COLS).getValues()
+    .filter(function(r){ return r[0]; })
+    .map(function(r){ return {
+      id: String(r[0]),
+      guestName: String(r[1]||''),
+      phone: String(r[2]||''),
+      line: String(r[3]||''),
+      gliderName: String(r[4]||''),
+      gliderCount: Number(r[5])||1,
+      checkIn: fmtD(r[6]),
+      checkOut: fmtD(r[7]),
+      notes: String(r[8]||''),
+      status: String(r[9]||'pending'),
+      createdAt: (r[10] instanceof Date)
+        ? Utilities.formatDate(r[10], TZ, 'yyyy-MM-dd HH:mm') : String(r[10]||''),
+      handledAt: String(r[11]||'')
+    }; })
+    .filter(function(q){ return !status || q.status === status; });
+}
+
+function addBookingRequest(q) {
+  if (!q || !q.guestName) throw new Error('กรุณาใส่ชื่อเจ้าของ');
+  if (!q.checkIn || !q.checkOut) throw new Error('กรุณาเลือกวันเช็คอิน/เช็คเอาท์');
+  if (String(q.checkOut) <= String(q.checkIn)) throw new Error('วันเช็คเอาท์ต้องอยู่หลังวันเช็คอิน');
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    const sh = getReqSheet();
+    const id = 'RQ-' + Date.now().toString(36).toUpperCase() +
+      String(Math.floor(Math.random()*900)+100);
+    const now = Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd HH:mm:ss');
+    sh.appendRow([id, String(q.guestName||''), String(q.phone||''), String(q.line||''),
+      String(q.gliderName||''), Number(q.gliderCount)||1,
+      String(q.checkIn), String(q.checkOut), String(q.notes||''), 'pending', now, '']);
+    // แจ้งเข้า LINE — ถ้าส่งไม่สำเร็จ คำขอยังถูกบันทึกตามปกติ
+    let lineSent = false;
+    try { sendBookingLine_(buildRequestMessage_(q, id)); lineSent = true; } catch(e) {}
+    return { id: id, lineSent: lineSent };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function updateRequestStatus(id, status) {
+  if (['approved','rejected','pending'].indexOf(String(status)) < 0)
+    throw new Error('สถานะไม่ถูกต้อง: ' + status);
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    const sh = getReqSheet();
+    if (sh.getLastRow() < 2) throw new Error('ไม่พบคำขอ ' + id);
+    const ids = sh.getRange(2,1,sh.getLastRow()-1,1).getValues();
+    for (let i = 0; i < ids.length; i++) {
+      if (String(ids[i][0]) === String(id)) {
+        sh.getRange(i+2,10).setValue(status);
+        sh.getRange(i+2,12).setValue(Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd HH:mm:ss'));
+        return { id: id, status: status };
+      }
+    }
+    throw new Error('ไม่พบคำขอ ' + id);
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function buildRequestMessage_(q, id) {
+  const nights = Math.round(
+    (new Date(q.checkOut + 'T00:00:00+07:00') - new Date(q.checkIn + 'T00:00:00+07:00')) / 86400000);
+  let m = '🐿 Sugar Sugar Camp\n';
+  m += '🔔 มีคำขอจองใหม่!\n';
+  m += '────────────────\n';
+  m += '👤 ' + q.guestName + '\n';
+  if (q.phone) m += '📞 ' + q.phone + '\n';
+  if (q.line)  m += '💬 LINE: ' + q.line + '\n';
+  if (q.gliderName) m += '🐿 น้อง: ' + q.gliderName + '\n';
+  m += '🐿 จำนวน: ' + (Number(q.gliderCount)||1) + ' ตัว\n';
+  m += '🚪 เข้า: ' + thDateShort_(String(q.checkIn)) + '\n';
+  m += '👋 ออก: ' + thDateShort_(String(q.checkOut)) + ' (' + nights + ' คืน)\n';
+  if (q.notes) m += '📝 ' + q.notes + '\n';
+  m += '────────────────\n';
+  m += '⏳ รออนุมัติ — เปิด Dashboard เพื่อยืนยันการจอง\n';
+  m += '(อ้างอิง ' + id + ')';
+  return m;
+}
+
+// ส่งแจ้งเตือนคำขอจอง — เข้ากลุ่มร้าน (SSC_BOOKING_TARGET) ก่อน
+// ถ้าไม่มีกลุ่ม → ส่งหาเจ้าของร้าน (SSC_SUMMARY_TARGET)
+// ★★ ไม่มีทั้งคู่ = ไม่ส่ง — ไม่มี broadcast · ค่าเก่าถูกเลิกใช้แล้ว ★★
+function sendBookingLine_(text) {
+  const props  = PropertiesService.getScriptProperties();
+  const token  = props.getProperty('LINE_CHANNEL_ACCESS_TOKEN');
+  if (!token)  throw new Error('ยังไม่ได้ตั้งค่า LINE_CHANNEL_ACCESS_TOKEN');
+  const target = (props.getProperty('SSC_BOOKING_TARGET') || props.getProperty('SSC_SUMMARY_TARGET') || '').trim();
+  if (!target) throw new Error('ยังไม่ได้ตั้งกลุ่ม/ผู้รับ — รัน setBookingTargetFromLastSeenGroup ใน t (ระบบไม่ส่งหาใครเองเด็ดขาด)');
+  const res = UrlFetchApp.fetch('https://api.line.me/v2/bot/message/push', {
+    method: 'post', contentType: 'application/json',
+    headers: { Authorization: 'Bearer ' + token },
+    payload: JSON.stringify({ to: target, messages: [{ type:'text', text: text }] }),
+    muteHttpExceptions: true
+  });
+  const code = res.getResponseCode();
+  if (code !== 200) throw new Error('LINE API ' + code + ': ' + res.getContentText());
+  return { ok:true };
+}
+
+// ★ v10: ไม่มีฟังก์ชันตอบกลับ (reply) ในโค้ดนี้อีกต่อไป —
+//   ช่องทางส่งข้อความมีแค่ push ไปยังผู้รับที่เจ้าของร้านตั้งเองเท่านั้น
+
+// ════════════════════════════════════════════════════════════
+// SUGAR SUGAR SPA — จองคิวตัดเล็บ/ทำสปา (spa.html) ★ v13
+// ────────────────────────────────────────────────────────────
+//  ลูกค้าเลือกวัน + สลอต 1 ชม. → เก็บใน Sheet "SpaRequests"
+//  สถานะ pending → แจ้ง LINE กลุ่มร้าน → อนุมัติ/ปฏิเสธจาก Dashboard
+//  ตารางเปิดรับ (วันในสัปดาห์/ช่วงเวลา/วันหยุด/วันเปิดพิเศษ)
+//  เก็บใน Sheet "SpaSchedule" — ตั้งค่าผ่านปุ่ม "⏰ ตั้งเวลารับ" บน Dashboard
+//  ★ 1 สลอต = 1 คิว — คำขอ pending และ approved นับว่าสลอตเต็ม
+// ════════════════════════════════════════════════════════════
+const SPA_REQ_SHEET   = 'SpaRequests';
+const SPA_REQ_COLS    = 13;
+const SPA_SCHED_SHEET = 'SpaSchedule';
+const SPA_DAYS_AHEAD  = 30;   // เปิดให้จองล่วงหน้ากี่วัน
+
+function getSpaReqSheet() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  let sh = ss.getSheetByName(SPA_REQ_SHEET);
+  if (!sh) {
+    sh = ss.insertSheet(SPA_REQ_SHEET);
+    const h = [['ID','ชื่อเจ้าของ','เบอร์','LINE','ชื่อน้อง','จำนวนน้อง',
+      'บริการ','วันที่','เวลา','บันทึก','สถานะ','Created At','Handled At']];
+    sh.getRange(1,1,1,SPA_REQ_COLS).setValues(h)
+      .setFontWeight('bold').setBackground('#2A1810').setFontColor('#FAF3E9');
+    sh.setFrozenRows(1);
+  }
+  return sh;
+}
+
+function getSpaSchedSheet() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  let sh = ss.getSheetByName(SPA_SCHED_SHEET);
+  if (!sh) {
+    sh = ss.insertSheet(SPA_SCHED_SHEET);
+    sh.getRange(1,1,1,2).setValues([['Key','Value']])
+      .setFontWeight('bold').setBackground('#2A1810').setFontColor('#FAF3E9');
+    sh.setFrozenRows(1);
+    sh.getRange(2,1,1,2).setValues([['dates','{}']]);
+  }
+  return sh;
+}
+
+// ★ v14: การตั้งค่าเป็นวันจริงในปฏิทิน — dates = { "yyyy-MM-dd": ["18:00","19:00",...] }
+//   วันไหนไม่มีใน dates = ปิดรับ ไม่เปิดคิว (ทางร้านต้องมาตั้งเอง ไม่มีตารางวนซ้ำ)
+function getSpaSchedule() {
+  const sh = getSpaSchedSheet();
+  const out = { dates:{} };
+  if (sh.getLastRow() < 2) return out;
+  sh.getRange(2,1,sh.getLastRow()-1,2).getValues().forEach(function(r){
+    if (String(r[0]||'') !== 'dates') return;
+    try { out.dates = JSON.parse(String(r[1]||'{}')) || {}; } catch(_) {}
+  });
+  return out;
+}
+
+function setSpaSchedule(cfg) {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    const sh = getSpaSchedSheet();
+    // ตัดวันที่ผ่านมาแล้วทิ้ง (เก็บตั้งแต่เมื่อวาน) — กันข้อมูลสะสมบวม
+    const cutoff = addDay_(dateStr_(new Date()), -1);
+    const src = (cfg && cfg.dates) || {};
+    const dates = {};
+    Object.keys(src).forEach(function(d){
+      if (d >= cutoff && Array.isArray(src[d]) && src[d].length) dates[d] = src[d].map(String);
+    });
+    // เขียนทับทั้งหมดเหลือ key เดียว (ล้าง key เก่าจาก v13 ไปด้วย)
+    if (sh.getLastRow() > 1) sh.getRange(2,1,sh.getLastRow()-1,2).clearContent();
+    sh.getRange(2,1,1,2).setValues([['dates', JSON.stringify(dates)]]);
+    SpreadsheetApp.flush();
+    return getSpaSchedule();
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+// สลอตที่เปิดรับของวันนั้น (ยังไม่หักคิวที่จองแล้ว)
+function spaSlotsForDate_(dateStr, sched) {
+  return (sched.dates && sched.dates[dateStr]) || [];
+}
+
+// Sheet อาจ parse "10:00" เป็นเวลา — แปลงกลับเป็น HH:mm เสมอ
+function fmtT_(v) {
+  if (v instanceof Date) return Utilities.formatDate(v, TZ, 'HH:mm');
+  return String(v || '');
+}
+
+function readSpaRequests(status) {
+  const sh = getSpaReqSheet();
+  if (sh.getLastRow() < 2) return [];
+  return sh.getRange(2,1,sh.getLastRow()-1,SPA_REQ_COLS).getValues()
+    .filter(function(r){ return r[0]; })
+    .map(function(r){ return {
+      id: String(r[0]),
+      guestName: String(r[1]||''),
+      phone: String(r[2]||''),
+      line: String(r[3]||''),
+      gliderName: String(r[4]||''),
+      gliderCount: Number(r[5])||1,
+      service: String(r[6]||'nail'),
+      date: fmtD(r[7]),
+      time: fmtT_(r[8]),
+      notes: String(r[9]||''),
+      status: String(r[10]||'pending'),
+      createdAt: (r[11] instanceof Date)
+        ? Utilities.formatDate(r[11], TZ, 'yyyy-MM-dd HH:mm') : String(r[11]||''),
+      handledAt: String(r[12]||'')
+    }; })
+    .filter(function(q){ return !status || q.status === status; });
+}
+
+// วันเปิดรับ + สลอตว่าง SPA_DAYS_AHEAD วันข้างหน้า (ไม่มีข้อมูลส่วนตัว)
+function spaAvailability() {
+  const sched = getSpaSchedule();
+  const taken = {};
+  readSpaRequests().forEach(function(q){
+    if (q.status === 'pending' || q.status === 'approved') taken[q.date + '|' + q.time] = true;
+  });
+  const today = dateStr_(new Date());
+  const days = [];
+  for (let i = 0; i < SPA_DAYS_AHEAD; i++) {
+    const d = addDay_(today, i);
+    const slots = spaSlotsForDate_(d, sched);
+    if (!slots.length) continue;
+    days.push({ date: d, slots: slots.map(function(t){
+      return { time: String(t), free: !taken[d + '|' + t] };
+    }) });
+  }
+  return { days: days };
+}
+
+function spaServiceLabel_(s) {
+  return s === 'spa' ? 'ตัดเล็บ + ทำสปา' : 'ตัดเล็บ';
+}
+
+function addSpaRequest(q) {
+  // ★ v18: direct = ทางร้านจองให้ลูกค้าเอง — approved ทันที ไม่ส่ง LINE
+  const direct = !!q && (q.direct === true || String(q.direct) === 'true' || String(q.direct) === '1');
+  if (!q || !q.guestName) throw new Error('กรุณาใส่ชื่อเจ้าของ');
+  if (!q.phone && !direct) throw new Error('กรุณาใส่เบอร์โทร');
+  if (!q.date || !q.time) throw new Error('กรุณาเลือกวันและเวลา');
+  if (['nail','spa'].indexOf(String(q.service)) < 0) throw new Error('บริการไม่ถูกต้อง');
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    // เช็คซ้ำใน lock: สลอตยังเปิดรับและยังว่างจริง — กันลูกค้ากดจองพร้อมกัน
+    const slots = spaSlotsForDate_(String(q.date), getSpaSchedule());
+    if (slots.map(String).indexOf(String(q.time)) < 0)
+      throw new Error('ช่วงเวลานี้ไม่เปิดรับจองแล้ว กรุณาเลือกเวลาใหม่ค่ะ');
+    const dup = readSpaRequests().some(function(x){
+      return (x.status === 'pending' || x.status === 'approved') &&
+        x.date === String(q.date) && x.time === String(q.time);
+    });
+    if (dup) throw new Error('ขออภัยค่ะ สลอตนี้เพิ่งมีผู้จองไป กรุณาเลือกเวลาใหม่ค่ะ');
+    const sh = getSpaReqSheet();
+    const id = 'SP-' + Date.now().toString(36).toUpperCase() +
+      String(Math.floor(Math.random()*900)+100);
+    const now = Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd HH:mm:ss');
+    // เวลาใส่ apostrophe นำหน้า — กัน Sheet แปลง "10:00" เป็นค่าเวลา
+    const status = direct ? 'approved' : 'pending';
+    sh.appendRow([id, String(q.guestName||''), String(q.phone||''), String(q.line||''),
+      String(q.gliderName||''), Number(q.gliderCount)||1, String(q.service),
+      String(q.date), "'" + String(q.time), String(q.notes||''), status, now, direct ? now : '']);
+    // แจ้งเข้า LINE เฉพาะคำขอจากลูกค้า — direct ทางร้านกดจองเอง ไม่ต้องแจ้ง
+    let lineSent = false;
+    if (!direct) {
+      try { sendBookingLine_(buildSpaRequestMessage_(q, id)); lineSent = true; } catch(e) {}
+    }
+    return { id: id, lineSent: lineSent, status: status };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function updateSpaStatus(id, status) {
+  // cancelled = ลูกค้ายกเลิกภายหลัง (สลอตกลับมาว่าง) · done = ให้บริการเสร็จสิ้น
+  if (['approved','rejected','pending','cancelled','done'].indexOf(String(status)) < 0)
+    throw new Error('สถานะไม่ถูกต้อง: ' + status);
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    const sh = getSpaReqSheet();
+    if (sh.getLastRow() < 2) throw new Error('ไม่พบคำขอ ' + id);
+    const ids = sh.getRange(2,1,sh.getLastRow()-1,1).getValues();
+    for (let i = 0; i < ids.length; i++) {
+      if (String(ids[i][0]) === String(id)) {
+        sh.getRange(i+2,11).setValue(status);
+        sh.getRange(i+2,13).setValue(Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd HH:mm:ss'));
+        return { id: id, status: status };
+      }
+    }
+    throw new Error('ไม่พบคำขอ ' + id);
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+// สำหรับ Dashboard: คำขอรออนุมัติ + คิวที่อนุมัติแล้ว (วันนี้เป็นต้นไป)
+function spaPendingResult() {
+  const all = readSpaRequests();
+  const today = dateStr_(new Date());
+  return {
+    requests: all.filter(function(q){ return q.status === 'pending'; }),
+    approved: all.filter(function(q){ return q.status === 'approved' && q.date >= today; })
+      .sort(function(a,b){ return (a.date+a.time) < (b.date+b.time) ? -1 : 1; })
+  };
+}
+
+function buildSpaRequestMessage_(q, id) {
+  let m = '🐿 Sugar Sugar Camp\n';
+  m += '💅 มีคำขอจองสปาใหม่!\n';
+  m += '────────────────\n';
+  m += '👤 ' + q.guestName + '\n';
+  if (q.phone) m += '📞 ' + q.phone + '\n';
+  if (q.line)  m += '💬 LINE: ' + q.line + '\n';
+  if (q.gliderName) m += '🐿 น้อง: ' + q.gliderName + '\n';
+  m += '🐿 จำนวน: ' + (Number(q.gliderCount)||1) + ' ตัว\n';
+  m += '✨ บริการ: ' + spaServiceLabel_(String(q.service)) + '\n';
+  m += '📅 วันที่: ' + thDateShort_(String(q.date)) + '\n';
+  m += '🕐 เวลา: ' + q.time + ' น. (1 ชม.)\n';
+  if (q.notes) m += '📝 ' + q.notes + '\n';
+  m += '────────────────\n';
+  m += '⏳ รออนุมัติ — เปิด Dashboard เพื่อยืนยันคิว\n';
+  m += '(อ้างอิง ' + id + ')';
+  return m;
+}
