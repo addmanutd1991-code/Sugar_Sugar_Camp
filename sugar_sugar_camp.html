@@ -143,6 +143,7 @@ body{font-family:'Sarabun',sans-serif;color:var(--cocoa);background:var(--cream)
 .rc.suite.oc{background:linear-gradient(135deg,var(--cs),var(--ps));border-color:var(--coral);}
 @media(hover:hover){.rc.suite.av:hover{background:linear-gradient(135deg,var(--gold),var(--peach));color:#fff;}}
 @media(hover:hover){.rc.suite.oc:hover{background:linear-gradient(135deg,var(--coral),var(--pd));color:#fff;}}
+.rc.plus.av{border:1.5px solid var(--pd);}
 .rc.backup.av{background:var(--cream);border:1.5px dashed var(--gold);}
 @media(hover:hover){.rc.backup.av:hover{background:var(--gs);color:var(--cocoa);}}
 .rc.backup .rcr{color:#A07E2D;opacity:1;}
@@ -335,6 +336,9 @@ textarea.fi{resize:vertical;min-height:72px;}
 .rnb.backup{border:1px dashed var(--gold);background:var(--gs);}
 @media(hover:hover){.rnb.backup:hover:not(:disabled){border-color:var(--gold);background:#fff;}}
 .rnb.backup.sel{background:var(--gold);color:#fff;border:1px solid var(--gold);}
+.rnb.plus{border:1.5px solid var(--pd);}
+.rnb-p{display:block;font-size:8px;letter-spacing:.04em;line-height:1;margin-top:1px;color:var(--pd);font-weight:700;}
+.rnb.plus.sel .rnb-p{color:#fff;}
 .rnb.rec{box-shadow:0 0 0 2.5px var(--gold);position:relative;}
 .rnb.rec::after{content:'⭐';position:absolute;top:-7px;right:-5px;font-size:10px;}
 /* แนะนำกรง */
@@ -1002,10 +1006,12 @@ const TZ            = 'Asia/Bangkok';
 const N_COLS        = 12;
 
 // ป้ายชื่อกรง Standard — เลข roomNumber: 1..25 = STD-01..25 · 26..60 = สำรอง-01..35 · 61, 62 = STD-26, STD-27
+// กรง Standard Plus = เลข 4-9, 14, 15, 21-23 (ป้าย PLUS-xx)
+const PLUS_RNS_ = [4,5,6,7,8,9,14,15,21,22,23];
 function stdLabel_(rn) {
   rn = Number(rn)||1;
   if (rn >= 26 && rn <= 60) return 'สำรอง-' + String(rn-25).padStart(2,'0');
-  return 'STD-' + String(rn > 60 ? rn-35 : rn).padStart(2,'0');
+  return (PLUS_RNS_.indexOf(rn) >= 0 ? 'PLUS-' : 'STD-') + String(rn > 60 ? rn-35 : rn).padStart(2,'0');
 }
 
 // ─── CORS helper ───────────────────────────────────────
@@ -2167,7 +2173,15 @@ function isBackup(rn){rn=Number(rn);return rn>=BACKUP_FIRST&&rn<=BACKUP_LAST;}
 function mainNo(rn){rn=Number(rn)||1;return rn>BACKUP_LAST?rn-BACKUP_CAGES:rn;}  // เลขกรงหลักที่แสดง
 function backupNo(rn){return (Number(rn)||1)-LEGACY_MAIN;}                       // เลขกรงสำรองที่แสดง
 function stdOrder(rn){return STD_RNS.indexOf(Number(rn));}                       // ลำดับแสดงผล
-function stdLabel(rn){rn=Number(rn)||1;return isBackup(rn)?'สำรอง-'+pad(backupNo(rn)):'STD-'+pad(mainNo(rn));}
+function stdLabel(rn){rn=Number(rn)||1;return isBackup(rn)?'สำรอง-'+pad(backupNo(rn)):(isPlus(rn)?'PLUS-':'STD-')+pad(mainNo(rn));}
+// กรง Standard Plus (กรงหลักที่กว้างกว่า) — เลข roomNumber ตรงกับเลขกรงหลัก
+const PLUS_RNS=[4,5,6,7,8,9,14,15,21,22,23];
+function isPlus(rn){return PLUS_RNS.includes(Number(rn));}
+// ลำดับความเหมาะสม: 2 ตัวขึ้นไป → Plus ก่อน แล้วค่อย Standard · 1 ตัว → Standard ก่อน แล้วค่อย Plus · กรงสำรองท้ายสุด
+function tierPen(rn,gc){
+  if(isBackup(rn)) return 100000;
+  return ((parseInt(gc)||1)>=2)===isPlus(rn)?0:5000;
+}
 function gsLabel(rn){return 'Grand Suite #'+(Number(rn)||1);}
 const BACKUP_NOTE='ไม่ใช่กรง Stainless และไม่มีกล้องไว้ดูน้องชูก้า';
 
@@ -3592,7 +3606,7 @@ function roomCell(rt,rn,isSuite,idx){
   const b=idx?roomOfIdx(idx,rt,rn,S.selDate):roomOf(S.bookings,rt,rn,S.selDate);
   const oc=!!b;
   const bk=!isSuite&&isBackup(rn);
-  const cls='rc '+(oc?'oc':'av')+(isSuite?' suite':'')+(bk?' backup':'');
+  const cls='rc '+(oc?'oc':'av')+(isSuite?' suite':'')+(bk?' backup':'')+(!isSuite&&isPlus(rn)?' plus':'');
   const num=isSuite?'GS'+rn:(bk?pad(backupNo(rn)):pad(mainNo(rn)));
   const lbl=isSuite?'GRAND SUITE #'+rn:(bk?'สำรอง':stdLabel(rn));
   const cnt=b?(parseInt(b.gliderCount)||1):0;
@@ -3717,7 +3731,7 @@ function bookingCards(){
       <div class="badge ${isS?'suite':''}">
         ${isS?`<span style="font-size:20px;">👑</span><div class="bt">SUITE ${Number(b.roomNumber)||1}</div>`
           :isBackup(b.roomNumber)?`<div class="bn">${pad(backupNo(b.roomNumber))}</div><div class="bt">สำรอง</div>`
-          :`<div class="bn">${pad(mainNo(b.roomNumber))}</div><div class="bt">STD</div>`}
+          :`<div class="bn">${pad(mainNo(b.roomNumber))}</div><div class="bt">${isPlus(b.roomNumber)?'PLUS':'STD'}</div>`}
       </div>
       <div class="binfo">
         <div class="bhead">
@@ -3922,8 +3936,8 @@ function drawForm(v,isEdit){
   const nights=co>ci?nts(ci,co):0;
   let rng=''; for(const n of MAIN_RNS){
     const av=isAvail(S.bookings,'standard',n,ci,co,FS.editId||null);
-    rng+=`<button type="button" class="rnb ${FS.roomNumber===n&&FS.roomType==='standard'?'sel':''}" id="rnb-${n}"
-      ${!av?'disabled':''} onclick="selRoom(${n})">${pad(mainNo(n))}</button>`;
+    rng+=`<button type="button" class="rnb ${isPlus(n)?'plus':''} ${FS.roomNumber===n&&FS.roomType==='standard'?'sel':''}" id="rnb-${n}"
+      ${!av?'disabled':''} onclick="selRoom(${n})" title="${stdLabel(n)}">${pad(mainNo(n))}${isPlus(n)?'<span class="rnb-p">PLUS</span>':''}</button>`;
   }
   let brng=''; for(const n of BACKUP_RNS){
     const av=isAvail(S.bookings,'standard',n,ci,co,FS.editId||null);
@@ -3990,7 +4004,7 @@ function drawForm(v,isEdit){
     <div id="fnights" class="nights" style="${nights>0?'':'display:none'}">🌙 ${nights} คืน · ${thD(ci,true)} → ${thD(co,true)}</div>
     <div class="fg" id="rns" style="${FS.roomType==='standard'?'':'display:none'}">
       <div id="rec-box" class="rec-box"></div>
-      <label class="fl">เลือกหมายเลขกรงหลัก (สีแดง = ไม่ว่าง · ⭐ = แนะนำ)</label>
+      <label class="fl">เลือกหมายเลขกรงหลัก (สีแดง = ไม่ว่าง · ⭐ = แนะนำ · PLUS = Standard Plus)</label>
       <div class="rng">${rng}</div>
       <label class="fl" style="margin-top:12px;color:#A07E2D;">กรงสำรอง — ${BACKUP_NOTE}</label>
       <div class="rng">${brng}</div>
@@ -4029,6 +4043,7 @@ function changeCount(delta){
   if(v<1)v=1; if(v>20)v=20;
   el.value=v; disp.textContent=v;
   if(minus) minus.style.opacity=v<=1?'0.3':'1';
+  renderRec();
 }
 
 function switchRT(rt){
@@ -4125,7 +4140,7 @@ function cageBks(bs,rn,ex){
   return bs.filter(b=>b.id!==ex&&b.roomType==='standard'&&Number(b.roomNumber)===rn);
 }
 // ช่องว่าง (คืน) ที่จะเหลือก่อน/หลังช่วง ci–co ในกรงนี้ — score ยิ่งน้อยยิ่งพอดี
-function cageFit(bs,rn,ci,co,ex){
+function cageFit(bs,rn,ci,co,ex,gc){
   const t=todayKey();
   let prev='',next='';
   cageBks(bs,rn,ex).forEach(b=>{
@@ -4135,7 +4150,7 @@ function cageFit(bs,rn,ci,co,ex){
   const from=prev>t?prev:t;
   const before=ci>from?nts(from,ci):0;
   const after=next?nts(co,next):REC_OPEN_GAP;
-  return {rn,before,after,open:!next,score:(isBackup(rn)?1000:0)+before+after};
+  return {rn,before,after,open:!next,score:tierPen(rn,gc)+before+after};
 }
 function fitReason(f){
   if(f.before===0&&!f.open&&f.after===0) return 'พอดีเป๊ะ ต่อคิวก่อนหน้าและคิวถัดไป ไม่เหลือช่องว่าง';
@@ -4146,7 +4161,7 @@ function fitReason(f){
 }
 
 // แบ่งพักในกรงหลัก: แต่ละช่วงเลือกกรงที่ว่างต่อเนื่องยาวที่สุด (= ย้ายน้องน้อยครั้งที่สุด)
-function planSplit(bs,ci,co,ex){
+function planSplit(bs,ci,co,ex,gc){
   const segs=[]; let d=ci;
   while(d<co){
     let best=null;
@@ -4154,7 +4169,7 @@ function planSplit(bs,ci,co,ex){
       if(!isAvail(bs,'standard',n,d,addDays(d,1),ex)) continue;
       let e=addDays(d,1);
       while(e<co&&isAvail(bs,'standard',n,e,addDays(e,1),ex)) e=addDays(e,1);
-      const sc=-nts(d,e)*1000+cageFit(bs,n,d,e,ex).score;
+      const sc=-nts(d,e)*1e6+cageFit(bs,n,d,e,ex,gc).score;
       if(!best||sc<best.sc) best={rn:n,ci:d,co:e,sc};
     }
     if(!best) return null; // มีบางคืนที่กรงหลักเต็มทุกกรง
@@ -4164,7 +4179,7 @@ function planSplit(bs,ci,co,ex){
 }
 
 // ย้ายคิวล่วงหน้า (ยังไม่เช็คอิน) ไปกรงหลักอื่น เพื่อให้กรง n ว่างตลอดช่วง — เลือกแผนที่ย้ายน้อยสุด
-function planMoves(bs,ci,co,ex){
+function planMoves(bs,ci,co,ex,gc){
   let best=null;
   for(const n of MAIN_RNS){
     const conf=cageBks(bs,n,ex).filter(b=>!(co<=b.checkIn||ci>=b.checkOut));
@@ -4178,7 +4193,7 @@ function planMoves(bs,ci,co,ex){
       let tgt=null;
       for(const m of MAIN_RNS){
         if(m===n||!isAvail(work,'standard',m,b.checkIn,b.checkOut,ex)) continue;
-        const f=cageFit(work,m,b.checkIn,b.checkOut,ex);
+        const f=cageFit(work,m,b.checkIn,b.checkOut,ex,b.gliderCount);
         if(!tgt||f.score<tgt.score) tgt=f;
       }
       if(!tgt){ok=false;return;}
@@ -4187,7 +4202,7 @@ function planMoves(bs,ci,co,ex){
       work=work.concat([{...b,roomNumber:tgt.rn}]);
     });
     if(!ok) continue;
-    const sc=moves.length*1000+cost;
+    const sc=moves.length*1e6+cost+tierPen(n,gc);
     if(!best||sc<best.sc) best={rn:n,moves,sc};
   }
   return best;
@@ -4206,7 +4221,8 @@ function renderRec(){
   const mark=n=>{const el=document.getElementById('rnb-'+n); if(el) el.classList.add('rec');};
 
   const fits=[];
-  for(const n of STD_RNS) if(isAvail(S.bookings,'standard',n,ci,co,ex)) fits.push(cageFit(S.bookings,n,ci,co,ex));
+  const gc=parseInt(document.getElementById('fcnt')?.value||'1',10)||1;
+  for(const n of STD_RNS) if(isAvail(S.bookings,'standard',n,ci,co,ex)) fits.push(cageFit(S.bookings,n,ci,co,ex,gc));
   fits.sort((a,b)=>a.score-b.score||stdOrder(a.rn)-stdOrder(b.rn));
   const main=fits.filter(f=>!isBackup(f.rn)), backup=fits.filter(f=>isBackup(f.rn));
 
@@ -4216,7 +4232,9 @@ function renderRec(){
     mark(top.rn);
     if(newBk&&(!FS.roomNumber||FS.auto)) selRoom(top.rn,true);
     const alts=main.slice(1,4).map(f=>`<button type="button" class="rec-alt" onclick="selRoom(${f.rn})" title="${esc(fitReason(f))}">${stdLabel(f.rn)}</button>`).join('');
-    box.innerHTML=`<div class="okbx">⭐ แนะนำ <b>${stdLabel(top.rn)}</b> — ${esc(fitReason(top))}
+    const tierNote=isPlus(top.rn)?(gc>=2?` (Standard Plus — เหมาะกับ ${gc} ตัว)`:' (Standard Plus — กรง Standard ไม่ว่างตลอดช่วง)')
+      :(gc>=2?' (Standard — กรง Plus ไม่ว่างตลอดช่วง)':' (Standard)');
+    box.innerHTML=`<div class="okbx">⭐ แนะนำ <b>${stdLabel(top.rn)}</b>${tierNote} — ${esc(fitReason(top))}
       ${FS.roomNumber!==top.rn?`<br><button type="button" class="rec-alt" onclick="selRoom(${top.rn})">ใช้ ${stdLabel(top.rn)}</button>`:''}
       ${alts?`<div style="font-size:11.5px;margin-top:2px;">ตัวเลือกถัดไป: ${alts}</div>`:''}</div>`;
     return;
@@ -4226,7 +4244,7 @@ function renderRec(){
   let html=`<div class="warnbx">⚠ กรงหลักไม่มีกรงไหนว่างตลอด ${nts(ci,co)} คืน — ทางเลือกที่ยังลงจองได้:</div>`;
   let any=false;
   if(newBk){
-    const mv=planMoves(S.bookings,ci,co,ex);
+    const mv=planMoves(S.bookings,ci,co,ex,gc);
     if(mv){
       any=true; REC.moves=mv; mark(mv.rn);
       const on=!!FS.moves;
@@ -4238,7 +4256,7 @@ function renderRec(){
         ${on?'<div style="margin-top:4px;color:var(--pd);font-weight:600;">✓ เลือกแผนนี้แล้ว — กด "ยืนยันการจอง" เพื่อบันทึก</div>'
             :'<button type="button" class="rec-alt" onclick="useRec(\'moves\')">ใช้แผนนี้</button>'}</div>`;
     }
-    const sp=planSplit(S.bookings,ci,co,ex);
+    const sp=planSplit(S.bookings,ci,co,ex,gc);
     if(sp){
       any=true; REC.split=sp;
       const on=!!FS.split;
@@ -5135,7 +5153,7 @@ let COState = {
 
 function coRoomLabel(b){
   if(b.roomType==='grand_suite') return '👑 '+gsLabel(b.roomNumber);
-  return isBackup(b.roomNumber)?'Standard สำรอง #'+pad(backupNo(b.roomNumber)):'Standard #'+pad(mainNo(b.roomNumber));
+  return isBackup(b.roomNumber)?'Standard สำรอง #'+pad(backupNo(b.roomNumber)):(isPlus(b.roomNumber)?'Standard Plus #':'Standard #')+pad(mainNo(b.roomNumber));
 }
 
 // การจองทั้งหมดในบิลนี้ — กรงหลัก + กรงที่เลือกรวมบิล
