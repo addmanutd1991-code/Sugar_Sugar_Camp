@@ -925,7 +925,12 @@ input[type=date]{-webkit-appearance:none;appearance:none;min-width:0;max-width:1
 // T CODE (for copy)
 // ============================
 const AS_CODE = `/**
- * Sugar Sugar Camp - Google t (v19-memos)
+ * Sugar Sugar Camp - Google t (v20-safe-sync)
+ *
+ * ★ v20: กันการจองหาย
+ *   - action "sync" (full) เปลี่ยนเป็น "รวม" — ไม่ลบแถวที่เครื่องที่ส่งมาไม่มีอีกต่อไป
+ *     (เดิมเครื่องที่ข้อมูลค้างเก่ากด Sync / ปิดแอป จะทับทั้ง Sheet → การจองของเครื่องอื่นหาย)
+ *   - การลบทำได้ทาง sync_delta (ระบุ id ที่ลบ) เท่านั้น
  *
  * ★ v19: โน้ตเตือนความจำของทางร้าน
  *   - Sheet "Memos" (สร้างอัตโนมัติ) — ทางร้านตั้งโน้ตเองจาก Dashboard (วันที่ + ข้อความ)
@@ -1342,15 +1347,14 @@ function syncAll(bookings) {
   let cal = null;
   const calOf = function(){ return cal || (cal = getCal()); };
 
-  const ids = new Set(bookings.map(b=>b.id));
+  // ★ v20: full sync = "รวม" ไม่ใช่ "แทนที่" — แถวบน Sheet ที่เครื่องนี้ไม่มี (เช่นเครื่องอื่น
+  //   เพิ่งจองเข้ามา) จะถูกเก็บไว้เสมอ · การลบทำได้ทาง sync_delta (ระบุ id) เท่านั้น
+  //   กันเคสมือถือที่ข้อมูลค้างเก่าส่ง sync มาแล้วการจองของคนอื่นหายทั้งแถว
+  const ids = new Set(bookings.map(b=>String(b.id)));
+  const keep = readRaw_().filter(function(r){ return r[0] && !ids.has(String(r[0])); });
   let del=0,cre=0,upd=0,skip=0;
-  Object.keys(old).forEach(id=>{
-    if(!ids.has(id)&&old[id].eid){
-      try{const e=calOf().getEventById(old[id].eid);if(e){e.deleteEvent();del++;}}catch(_){}
-    }
-  });
   const now = Utilities.formatDate(new Date(),TZ,'yyyy-MM-dd HH:mm:ss');
-  const rows = bookings.map(b=>{
+  const rows = keep.concat(bookings.map(b=>{
     const prev = old[String(b.id)];
     const row  = bookingRow_(b, prev?prev.eid:'', now);
     // ★ ข้อมูลไม่เปลี่ยน + มี event แล้ว → ข้าม Calendar ทั้งหมด และคง Updated At เดิม
@@ -1361,7 +1365,7 @@ function syncAll(bookings) {
     if (r.created) cre++; else upd++;
     row[10] = r.eid;
     return row;
-  });
+  }));
   if(sh.getLastRow()>1) sh.getRange(2,1,sh.getLastRow()-1,N_COLS).clearContent();
   if(rows.length) sh.getRange(2,1,rows.length,N_COLS).setValues(rows);
   SpreadsheetApp.flush();
@@ -2279,8 +2283,32 @@ function callAppsScript(action, bookings, extraParams){
   });
 }
 
-// fullPush — ส่งทุกรายการ (แบบเดิม) แล้วตั้ง baseline ใหม่จาก snapshot ที่ส่งจริง
+function normIncoming(list){
+  return (list||[]).map(b => ({
+    ...b,
+    gliderCount: (b.gliderCount !== undefined && b.gliderCount !== null && parseInt(b.gliderCount) > 0)
+                 ? parseInt(b.gliderCount)
+                 : 1
+  }));
+}
+
+// ★ กันการจองหาย: ก่อนส่งแบบไม่มี baseline ต้องดึง Sheet มารวมก่อนเสมอ
+//   รายการที่อยู่บน Sheet แต่เครื่องนี้ไม่มี (เครื่องอื่นเพิ่ง
+//   จอง / ข้อมูลในเครื่องเก่าหรือถูก Safari ล้าง) จะถูกเพิ่มเข้ามา ไม่ถูกลบทิ้ง
+async function seedFromSheet(){
+  const d = await callAppsScript('pull', null, '');
+  const sheet = normIncoming(d.bookings);
+  const localIds = new Set(S.bookings.map(b=>b.id));
+  const add = sheet.filter(b=>!localIds.has(b.id));
+  if(add.length){ S.bookings = S.bookings.concat(add); save(); }
+  setBaseline(sheet);
+  return sheet;
+}
+
+// fullPush — ส่งทุกรายการ (ใช้เฉพาะ Apps Script เวอร์ชันเก่า / file://)
+//   ดึง Sheet มารวมก่อนทุกครั้ง เพราะ Apps Script เวอร์ชันเก่าจะ "แทนที่" ทั้ง Sheet
 async function fullPush(){
+  await seedFromSheet();
   const snap = JSON.parse(JSON.stringify(S.bookings));
   const d = await callAppsScript('sync', snap);
   setBaseline(snap);
@@ -2291,8 +2319,8 @@ async function fullPush(){
 //   ★ ไม่มีอะไรเปลี่ยนจาก baseline → ไม่ยิง network เลย (เร็วสุด)
 //   ★ Apps Script เวอร์ชันเก่า (ไม่รู้จัก sync_delta) → fallback เป็น full sync อัตโนมัติ
 async function pushOnce(){
-  const canDelta = DELTA_OK && FP && location.protocol!=='file:';
-  if(!canDelta) return fullPush();
+  if(!DELTA_OK || location.protocol==='file:') return fullPush();
+  if(!FP) await seedFromSheet();   // ไม่มี baseline → ดึง Sheet มาเป็น baseline ก่อน (ไม่ full sync ทับ)
   const delta = computeDelta();
   if(!delta.changed.length && !delta.deleted.length) return {noop:true};
   // snapshot สิ่งที่ส่งจริง — กันผู้ใช้แก้ไขเพิ่มระหว่างรอ response แล้ว baseline เพี้ยน
@@ -2363,18 +2391,20 @@ function updateSyncBadge(){
   const tm=document.getElementById('stime'); if(tm) tm.textContent=relTxt;
 }
 
-// manualSync — กดเองจากหน้าจอ: ส่งทั้งหมด (full) เสมอ เพื่อรีเซ็ต baseline ให้ตรงกับ Sheet
+// manualSync — กดเองจากหน้าจอ: ส่งเฉพาะที่เปลี่ยน + ดึงล่าสุดจาก Sheet
 async function manualSync(){
   if(!S.syncUrl){openSettings();return;}
   S.syncSt='syncing'; render();
   try{
-    const d = await fullPush();
-    const now=Date.now(); localStorage.setItem(LS_T,String(now));
-    if(d && d.rev){ S.pullRev=d.rev; saveRev(); }
-    S.syncSt='synced'; S.lastSync=now; S.syncErr=''; S.dirty=false; saveDirty(); render();
-    const n=(d.updated||0)+(d.created||0);
-    toast('✓ Sync สำเร็จ · อัปเดต '+n+' รายการ'+
-      (d.skipped?' · ข้าม '+d.skipped+' รายการที่ไม่เปลี่ยน':''),'ok');
+    // ส่งเฉพาะที่เปลี่ยน แล้วดึงของล่าสุดจาก Sheet มา — ไม่แทนที่ทั้ง Sheet อีกต่อไป
+    const d = await pushOnce();
+    S.dirty=false; saveDirty();
+    S.pullRev=''; saveRev();
+    await pullCloud(true);
+    if(S.syncSt==='error') throw new Error(S.syncErr||'ดึงข้อมูลไม่สำเร็จ');
+    S.syncErr=''; render();
+    const n=d&&!d.noop?(d.updated||0)+(d.created||0)+(d.deleted||0):0;
+    toast('✓ Sync สำเร็จ · ส่งขึ้น '+n+' รายการ · ในเครื่องตอนนี้ '+S.bookings.length+' รายการ','ok');
   }catch(err){
     S.syncSt='error'; S.syncErr=err.message; render();
     toast('✗ '+err.message,'err');
@@ -2412,14 +2442,8 @@ async function pullCloud(silent){
       updateSyncBadge();
       return;
     }
-    const rawIncoming = d.bookings||[];
     // ใช้ gliderCount จาก Sheet (Apps Script v5+); fallback = 1 เฉพาะกรณี undefined
-    const incoming = rawIncoming.map(b => ({
-      ...b,
-      gliderCount: (b.gliderCount !== undefined && b.gliderCount !== null && parseInt(b.gliderCount) > 0)
-                   ? parseInt(b.gliderCount)
-                   : 1
-    }));
+    const incoming = normIncoming(d.bookings);
     // กันเหนียวซ้ำ: ถ้า silent pull และ Sheet ว่างแต่เครื่องนี้มีข้อมูล → ไม่ทับ
     if(silent && S.bookings.length > 0 && incoming.length === 0){
       // Sheet ว่าง แต่เครื่องนี้มีข้อมูล → ไม่ทับ (และไม่แตะ baseline/rev)
@@ -5076,10 +5100,15 @@ setInterval(updateSyncBadge, 30000);
 // ★ flush ตอนปิด/สลับแท็บ: ถ้ายังมีของค้าง (dirty) ส่งด้วย sendBeacon
 //   sendBeacon ส่งได้แม้หน้ากำลังปิด — กันเคสปิดแท็บภายใน 1.5 วิหลังกดจอง
 function flushOnExit(){
-  if(S.dirty && S.syncUrl && navigator.sendBeacon){
+  // ★ ส่งแบบ delta เท่านั้น — เดิมส่ง full sync ซึ่งถ้าเครื่องนี้ข้อมูลเก่า
+  //   (ยังไม่ได้ดึงการจองที่เครื่องอื่นเพิ่ม) จะแทนที่ทั้ง Sheet แล้วการจองนั้นหาย
+  //   ไม่มี baseline → ไม่ส่ง ปล่อย dirty ไว้ให้เปิดหน้าครั้งหน้า push อย่างปลอดภัย
+  if(S.dirty && S.syncUrl && navigator.sendBeacon && FP && DELTA_OK && location.protocol!=='file:'){
     try{
+      const delta=computeDelta();
+      if(!delta.changed.length && !delta.deleted.length) return;
       const blob=new Blob(
-        [JSON.stringify({action:'sync', bookings:S.bookings})],
+        [JSON.stringify({action:'sync_delta', changed:delta.changed, deleted:delta.deleted})],
         {type:'text/plain'}
       );
       const sent=navigator.sendBeacon(S.syncUrl, blob);
