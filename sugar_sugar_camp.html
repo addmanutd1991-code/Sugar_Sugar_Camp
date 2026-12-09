@@ -1083,7 +1083,7 @@ function doGet(e) {
     } else if (act === 'spa_schedule_set' && p.data) {
       result = { ok:true, schedule: setSpaSchedule(JSON.parse(decodeURIComponent(p.data))) };
     } else {
-      result = { ok:true, msg:'Sugar Sugar Camp API ready', version:'v19-memos', schema:13 };
+      result = { ok:true, msg:'Sugar Sugar Camp API ready', version:'v20-safe-sync', schema:13 };
     }
   } catch(err) {
     result = { ok:false, error:String(err) };
